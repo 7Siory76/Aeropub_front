@@ -118,7 +118,6 @@ export default function AbonnementEditModal({
     id_commercial: abonnement?.id_commercial || '',
     annonceur_campagne: abonnement?.annonceur_campagne || '',
     tarif: abonnement?.tarif ?? '',
-    devise: abonnement?.devise || 'MGA',
     periodicite: abonnement?.periodicite || 'Annuel',
     date_debut: formatDateForInput(abonnement?.date_debut),
     date_echeance: formatDateForInput(abonnement?.date_echeance || abonnement?.date_fin),
@@ -160,7 +159,6 @@ export default function AbonnementEditModal({
         id_commercial: abonnement.id_commercial || '',
         annonceur_campagne: abonnement.annonceur_campagne || '',
         tarif: abonnement.tarif ?? '',
-        devise: abonnement.devise || 'MGA',
         periodicite: abonnement.periodicite || 'Annuel',
         date_debut: formatDateForInput(abonnement.date_debut),
         date_echeance: formatDateForInput(abonnement.date_echeance || abonnement.date_fin),
@@ -413,7 +411,6 @@ export default function AbonnementEditModal({
         id_commercial: formData.id_commercial ? parseInt(formData.id_commercial, 10) : undefined,
         annonceur_campagne: formData.annonceur_campagne,
         tarif: formData.tarif !== '' ? parseFloat(formData.tarif) : undefined,
-        devise: formData.devise,
         periodicite: formData.periodicite,
         date_debut: formData.date_debut,
         date_echeance: formData.date_echeance,
@@ -525,7 +522,7 @@ export default function AbonnementEditModal({
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                 {selectedSupports.length > 0 && (
                   <span style={{ fontSize: '0.8rem', color: '#10b981', fontWeight: 600 }}>
-                    Total supports : {selectedSupports.reduce((sum, s) => sum + (parseFloat(s.prix_support) || 0), 0).toLocaleString('fr-FR')} {formData.devise || 'MGA'}
+                    Total supports : {selectedSupports.reduce((sum, s) => sum + (parseFloat(s.prix_support) || 0), 0).toLocaleString('fr-FR')}
                   </span>
                 )}
                 {isLockedForSupportEdit && (
@@ -605,7 +602,6 @@ export default function AbonnementEditModal({
                           value={sup.prix_support === 0 ? '' : sup.prix_support}
                           onChange={(e) => handleUpdateSupportPrice(sup.reference, e.target.value)}
                         />
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{formData.devise || 'MGA'}</span>
                         {!isLockedForSupportEdit && (
                           <button
                             type="button"
@@ -673,8 +669,8 @@ export default function AbonnementEditModal({
             )}
           </div>
 
-          {/* Tarif, devise et périodicité */}
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 2fr', gap: '0.8rem' }}>
+          {/* Tarif et périodicité */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
             <div className="modal-form-group">
               <label className="modal-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>Tarif total :</span>
@@ -701,18 +697,6 @@ export default function AbonnementEditModal({
                 }}
                 placeholder="Ex. : 2 500 000"
               />
-            </div>
-            <div className="modal-form-group">
-              <label className="modal-label">Devise :</label>
-              <select
-                className="modal-select"
-                value={formData.devise}
-                onChange={(e) => setFormData({ ...formData, devise: e.target.value })}
-              >
-                <option value="MGA">MGA</option>
-                <option value="EUR">EUR</option>
-                <option value="USD">USD</option>
-              </select>
             </div>
             <div className="modal-form-group">
               <label className="modal-label">Périodicité :</label>

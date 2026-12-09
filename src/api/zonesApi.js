@@ -13,10 +13,14 @@ export const zonesApi = {
 
 export const aeroportsApi = {
   getAll: () => api.get('/aeroports').then(res => res.data.data),
+  create: (data) => api.post('/aeroports', data).then(res => res.data.data),
+  delete: (id) => api.delete(`/aeroports/${id}`).then(res => res.data.data),
 };
 
 export const perimetresApi = {
   getAll: () => api.get('/perimetres').then(res => res.data.data),
+  create: (data) => api.post('/perimetres', data).then(res => res.data.data),
+  delete: (id) => api.delete(`/perimetres/${id}`).then(res => res.data.data),
 };
 
 // Alias de rétro-compatibilité

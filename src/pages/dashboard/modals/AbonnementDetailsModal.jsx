@@ -222,7 +222,7 @@ export default function AbonnementDetailsModal({
                 <span className="client-abo-label">Supports liés & prix unitaires :</span>
                 {detailedSupports.length > 0 && (
                   <span style={{ fontSize: '0.8rem', color: '#10b981', fontWeight: 600 }}>
-                    Total supports : {detailedSupports.reduce((acc, s) => acc + (parseFloat(s.prix_support) || 0), 0).toLocaleString('fr-FR')} {abonnement.devise || 'MGA'}
+                    Total supports : {detailedSupports.reduce((acc, s) => acc + (parseFloat(s.prix_support) || 0), 0).toLocaleString('fr-FR')}
                   </span>
                 )}
               </div>
@@ -257,7 +257,7 @@ export default function AbonnementDetailsModal({
                           )}
                         </div>
                         <div style={{ fontWeight: 700, color: '#10b981' }}>
-                          {price > 0 ? `${price.toLocaleString('fr-FR')} ${abonnement.devise || 'MGA'}` : `0 ${abonnement.devise || 'MGA'}`}
+                          {price > 0 ? price.toLocaleString('fr-FR') : '0'}
                         </div>
                       </div>
                     );
@@ -287,7 +287,7 @@ export default function AbonnementDetailsModal({
             <div className="client-abo-card">
               <span className="client-abo-label">Tarif et périodicité :</span>
               <div className="client-abo-value" style={{ color: '#10b981', fontWeight: 700 }}>
-                {abonnement.tarif ? `${Number(abonnement.tarif).toLocaleString('fr-FR')} ${abonnement.devise || 'MGA'}` : 'Non renseigné'}
+                {abonnement.tarif ? Number(abonnement.tarif).toLocaleString('fr-FR') : 'Non renseigné'}
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginLeft: '0.4rem', fontWeight: 400 }}>
                   ({abonnement.periodicite || 'Annuel'})
                 </span>

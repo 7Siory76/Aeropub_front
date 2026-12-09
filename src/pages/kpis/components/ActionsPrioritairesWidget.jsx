@@ -82,7 +82,7 @@ export default function ActionsPrioritairesWidget({
                       {c.date_echeance || c.date_fin ? new Date(c.date_echeance || c.date_fin).toLocaleDateString('fr-FR') : '-'}
                     </td>
                     <td className="cell-emerald" style={{ fontWeight: 700 }}>
-                      {c.tarif ? `${Number(c.tarif).toLocaleString('fr-FR')} ${c.devise || 'MGA'}` : '-'}
+                      {c.tarif ? Number(c.tarif).toLocaleString('fr-FR') : '-'}
                     </td>
                     <td className="table-body-cell" style={{ textAlign: 'center' }}>
                       {isEchu ? (

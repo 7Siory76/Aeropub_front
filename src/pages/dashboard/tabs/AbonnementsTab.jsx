@@ -347,7 +347,6 @@ export default function AbonnementsTab({
     { header: 'Commercial', accessor: a => a.nom_commercial || '' },
     { header: 'Supports', accessor: a => a.supports_associes || a.reference_emplacement || '' },
     { header: 'Tarif', accessor: a => a.tarif || '' },
-    { header: 'Devise', accessor: a => a.devise || 'MGA' },
     { header: 'Periodicite', accessor: a => a.periodicite || '' },
     { header: 'Date_Debut', accessor: a => a.date_debut ? new Date(a.date_debut).toLocaleDateString('fr-FR') : '' },
     { header: 'Date_Echeance', accessor: a => a.date_echeance ? new Date(a.date_echeance).toLocaleDateString('fr-FR') : '' },
@@ -713,7 +712,7 @@ export default function AbonnementsTab({
             <tbody>
               {paginatedAbonnements.map((abo) => {
                 const formattedTarif = abo.tarif
-                  ? `${Number(abo.tarif).toLocaleString('fr-FR')} ${abo.devise || 'MGA'}`
+                  ? Number(abo.tarif).toLocaleString('fr-FR')
                   : 'N/A';
                 const supportsStr = abo.supports_associes || abo.reference_emplacement || abo.reference || '-';
                 const statutStr = abo.statut_abonnement || abo.statut || 'Actif';
@@ -801,7 +800,7 @@ export default function AbonnementsTab({
         ) : (
           paginatedAbonnements.map((abo) => {
             const formattedTarif = abo.tarif
-              ? `${Number(abo.tarif).toLocaleString('fr-FR')} ${abo.devise || 'MGA'}`
+              ? Number(abo.tarif).toLocaleString('fr-FR')
               : 'N/A';
             const rawSupports = abo.supports_associes || abo.reference_emplacement || abo.reference || '';
             const supportsList = rawSupports ? rawSupports.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean) : [];
