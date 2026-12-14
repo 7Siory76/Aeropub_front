@@ -65,6 +65,83 @@ const getTotalContractDays = (cDebut, cFin) => {
   return Math.max(1, diff);
 };
 
+// Lit les supports d'un contrat avec leur prix (table Abonnement_Support : reference_support, prix_support).
+// Accepte une liste d'objets (ou sa forme JSON texte) ; à défaut, la simple liste de références supports_associes.
+const parseSupportDetails = (c) => {
+  let details = c.supports_details ?? c.abonnement_supports ?? c.lignes_supports ?? null;
+  if (typeof details === 'string') {
+    try { details = JSON.parse(details); } catch { details = null; }
+  }
+  if (Array.isArray(details)) {
+    return details
+      .map((l) => {
+        const brut = l.prix_support ?? l.prix;
+        const prix = brut === null || brut === undefined || brut === '' ? NaN : parseFloat(brut);
+        return {
+          ref: String(l.reference_support || l.reference || '').trim().toUpperCase(),
+          // L'API renvoie 0 quand le prix n'a pas été saisi (COALESCE(prix_support, 0)) : 0 = prix non renseigné
+          prix: Number.isFinite(prix) && prix > 0 ? prix : null
+        };
+      })
+      .filter((l) => l.ref);
+  }
+  return (c.supports_associes || c.reference_emplacement || '')
+    .split(/[,;\s]+/)
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean)
+    .map((ref) => ({ ref, prix: null }));
+};
+
+// Construit les lignes de prix d'un contrat : chaque support porte son propre prix (prix_support).
+// Si un prix manque (vide ou 0), le reste du tarif du contrat est partagé entre les supports sans prix.
+const buildContractLines = (c, supportMap) => {
+  const tarif = parseFloat(c.tarif) || 0;
+  const vus = new Set();
+  const lines = parseSupportDetails(c).filter((l) => {
+    if (vus.has(l.ref)) return false;
+    vus.add(l.ref);
+    return true;
+  });
+
+  if (lines.length === 0) {
+    return [{
+      reference: 'NON_ASSIGNE',
+      nom_aeroport: 'Non assigné',
+      nom_categorie: 'Non assignée',
+      nom_type_support: 'Non assigné',
+      nom_zone: '',
+      prix: tarif
+    }];
+  }
+
+  const sansPrix = lines.filter((l) => l.prix === null);
+  if (sansPrix.length > 0) {
+    const dejaPrice = lines.reduce((sum, l) => sum + (l.prix || 0), 0);
+    const reste = Math.max(0, tarif - dejaPrice);
+    sansPrix.forEach((l) => { l.prix = reste / sansPrix.length; });
+  }
+
+  return lines.map((l) => {
+    const emp = supportMap.get(l.ref);
+    return {
+      reference: emp ? emp.reference : l.ref,
+      nom_aeroport: emp ? emp.nom_aeroport : 'Non spécifié',
+      nom_categorie: emp ? emp.nom_categorie : 'Non catégorisé',
+      nom_type_support: emp ? emp.nom_type_support : 'Standard',
+      nom_zone: emp ? emp.nom_zone : '',
+      prix: l.prix
+    };
+  });
+};
+
+// Un contrat se rattache à un seul aéroport : celui de ses supports (le premier renseigné).
+const getContractAeroport = (lines) => {
+  const connu = lines.find((s) => s.nom_aeroport && s.nom_aeroport !== 'Non spécifié' && s.nom_aeroport !== 'Non assigné');
+  return connu ? connu.nom_aeroport : lines[0].nom_aeroport;
+};
+
+const sumPrix = (lines) => lines.reduce((sum, s) => sum + (s.prix || 0), 0);
+
 export default function CalculateurRepartitionCaModal({
   isOpen,
   onClose,
@@ -145,12 +222,7 @@ export default function CalculateurRepartitionCaModal({
       const clientName = sanitizeText(c.nom_client || c.raison_sociale || `Client #${c.id_client || 'Inconnu'}`);
       if (clientName) clients.set(clientName, (clients.get(clientName) || 0) + 1);
 
-      const rawRefs = (c.supports_associes || c.reference_emplacement || '')
-        .split(/[,;\s]+/)
-        .map((s) => s.trim().toUpperCase())
-        .filter(Boolean);
-
-      rawRefs.forEach((ref) => {
+      parseSupportDetails(c).forEach(({ ref }) => {
         const emp = supportMap.get(ref);
         if (emp) {
           if (emp.nom_aeroport) aeroports.add(emp.nom_aeroport);
@@ -168,10 +240,10 @@ export default function CalculateurRepartitionCaModal({
     };
   }, [activeContracts, supportMap]);
 
-  // CA total global actif
+  // CA total global actif : somme des prix des supports de chaque contrat
   const globalTotalCa = useMemo(() => {
-    return activeContracts.reduce((sum, c) => sum + (parseFloat(c.tarif) || 0), 0);
-  }, [activeContracts]);
+    return activeContracts.reduce((sum, c) => sum + sumPrix(buildContractLines(c, supportMap)), 0);
+  }, [activeContracts, supportMap]);
 
   // Moteur de calcul & ventilation multicritères
   const calculationResults = useMemo(() => {
@@ -236,90 +308,67 @@ export default function CalculateurRepartitionCaModal({
         if (!refMatch && !clMatch && !campMatch && !supMatch) return;
       }
 
-      const rawRefs = (c.supports_associes || c.reference_emplacement || '')
-        .split(/[,;\s]+/)
-        .map((s) => s.trim().toUpperCase())
-        .filter(Boolean);
+      // Supports du contrat, chacun avec son prix (Abonnement_Support.prix_support)
+      const contractSupports = buildContractLines(c, supportMap);
+      const contractAeroport = getContractAeroport(contractSupports);
 
-      const contractSupports = [];
-      rawRefs.forEach((ref) => {
-        const emp = supportMap.get(ref);
-        if (emp) {
-          contractSupports.push(emp);
-        } else {
-          contractSupports.push({
-            reference: ref,
-            nom_aeroport: 'Non spécifié',
-            nom_categorie: 'Non catégorisé',
-            nom_type_support: 'Standard',
-            nom_zone: ''
-          });
-        }
-      });
+      // Filtre aéroport : le contrat entier appartient à un seul aéroport
+      if (selectedAeroport !== 'all' && contractAeroport.toLowerCase() !== selectedAeroport.toLowerCase()) return;
 
-      if (contractSupports.length === 0) {
-        contractSupports.push({
-          reference: 'NON_ASSIGNE',
-          nom_aeroport: 'Non assigné',
-          nom_categorie: 'Non assignée',
-          nom_type_support: 'Non assigné',
-          nom_zone: ''
-        });
-      }
-
-      const matchAero = selectedAeroport === 'all' || contractSupports.some((s) => s.nom_aeroport.toLowerCase() === selectedAeroport.toLowerCase());
-      const matchCat = selectedCategorie === 'all' || contractSupports.some((s) => s.nom_categorie.toLowerCase() === selectedCategorie.toLowerCase());
-      const matchType = selectedTypeSupport === 'all' || contractSupports.some((s) => s.nom_type_support.toLowerCase() === selectedTypeSupport.toLowerCase());
-
-      if (!matchAero || !matchCat || !matchType) return;
-
-      const totalDays = getTotalContractDays(cDebut, cFin);
-      const dailyRate = tarif / totalDays;
-      let activeDaysInPeriod = totalDays;
-      let prorataCa = tarif;
-
-      if (pStart && pEnd && cDebut && cFin) {
-        activeDaysInPeriod = getActiveDaysInPeriod(cDebut, cFin, pStart, pEnd);
-        prorataCa = dailyRate * activeDaysInPeriod;
-      }
-
+      // Filtres catégorie et type : seuls les supports correspondants sont retenus, chacun pour son propre prix
       const eligibleSupports = contractSupports.filter((s) => {
-        if (selectedAeroport !== 'all' && s.nom_aeroport.toLowerCase() !== selectedAeroport.toLowerCase()) return false;
         if (selectedCategorie !== 'all' && s.nom_categorie.toLowerCase() !== selectedCategorie.toLowerCase()) return false;
         if (selectedTypeSupport !== 'all' && s.nom_type_support.toLowerCase() !== selectedTypeSupport.toLowerCase()) return false;
         return true;
       });
+      if (eligibleSupports.length === 0) return;
 
-      const effectiveSupports = eligibleSupports.length > 0 ? eligibleSupports : contractSupports;
-      const sharePerSupport = 1 / effectiveSupports.length;
+      // Prorata temporis : part des jours du contrat qui tombent dans la période
+      const totalDays = getTotalContractDays(cDebut, cFin);
+      let activeDaysInPeriod = totalDays;
+      if (pStart && pEnd && cDebut && cFin) {
+        activeDaysInPeriod = getActiveDaysInPeriod(cDebut, cFin, pStart, pEnd);
+      }
+      const ratioPeriode = activeDaysInPeriod / totalDays;
 
-      totalCaContractuel += tarif;
+      const caRetenu = sumPrix(eligibleSupports);
+      const prorataCa = caRetenu * ratioPeriode;
+
+      totalCaContractuel += caRetenu;
       totalCaProrata += prorataCa;
       mobilisedClients.add(clientName);
 
-      effectiveSupports.forEach((s) => {
-        if (s.reference !== 'NON_ASSIGNE') mobilisedSupports.add(s.reference);
-        const partTarif = tarif * sharePerSupport;
-        const partProrata = prorataCa * sharePerSupport;
+      // Vue par aéroport : le montant retenu du contrat va entièrement à son aéroport
+      addMetric(parAeroport, contractAeroport, caRetenu, prorataCa, null, c.reference);
 
-        addMetric(parAeroport, s.nom_aeroport, partTarif, partProrata, s.reference, c.reference);
-        addMetric(parCategorie, s.nom_categorie, partTarif, partProrata, s.reference, c.reference);
-        addMetric(parTypeSupport, s.nom_type_support, partTarif, partProrata, s.reference, c.reference);
+      // Vues par catégorie et par type : chaque support apporte son propre prix
+      const supportsDetail = eligibleSupports.map((s) => {
+        const prixProrata = s.prix * ratioPeriode;
+        if (s.reference !== 'NON_ASSIGNE') {
+          mobilisedSupports.add(s.reference);
+          parAeroport[contractAeroport].supports.add(s.reference);
+        }
+        addMetric(parCategorie, s.nom_categorie, s.prix, prixProrata, s.reference, c.reference);
+        addMetric(parTypeSupport, s.nom_type_support, s.prix, prixProrata, s.reference, c.reference);
+        return { ...s, prixProrata };
       });
 
-      addMetric(parClient, clientName, tarif, prorataCa, null, c.reference);
-      effectiveSupports.forEach((s) => {
+      // Vue par client : somme des prix des supports retenus
+      addMetric(parClient, clientName, caRetenu, prorataCa, null, c.reference);
+      supportsDetail.forEach((s) => {
         if (s.reference !== 'NON_ASSIGNE') parClient[clientName].supports.add(s.reference);
       });
 
       filteredContrats.push({
         ...c,
         clientName,
-        tarifNum: tarif,
+        nomAeroport: contractAeroport,
+        tarifNum: caRetenu,
+        tarifContrat: tarif,
         prorataCa,
         activeDaysInPeriod,
         totalDays,
-        supportsList: effectiveSupports
+        supportsList: supportsDetail
       });
     });
 
@@ -412,10 +461,10 @@ export default function CalculateurRepartitionCaModal({
       rows.push(['Client', 'Nb_Contrats', 'Nb_Supports', 'CA_Contractuel_MGA', 'CA_Prorata_MGA', 'Part_Pourcentage']);
       calculationResults.listClient.forEach((r) => rows.push([r.nom, r.nbContrats, r.nbSupports, Math.round(r.ca), Math.round(r.caProrata), r.pct.toFixed(2) + '%']));
     } else {
-      rows.push(['Reference', 'Client', 'Tarif_Total_MGA', 'CA_Prorata_MGA', 'Periodicite', 'Date_Debut', 'Date_Fin', 'Supports']);
+      rows.push(['Reference', 'Client', 'Aeroport', 'Montant_Retenu_MGA', 'CA_Prorata_MGA', 'Periodicite', 'Date_Debut', 'Date_Fin', 'Supports_et_prix']);
       calculationResults.filteredContrats.forEach((c) => {
-        const sups = c.supportsList.map((s) => s.reference).join(', ');
-        rows.push([c.reference, c.clientName, Math.round(c.tarifNum), Math.round(c.prorataCa), c.periodicite || 'Annuel', c.date_debut, c.date_echeance || c.date_fin, sups]);
+        const sups = c.supportsList.map((s) => `${s.reference} (${Math.round(s.prix)})`).join(', ');
+        rows.push([c.reference, c.clientName, c.nomAeroport, Math.round(c.tarifNum), Math.round(c.prorataCa), c.periodicite || 'Annuel', c.date_debut, c.date_echeance || c.date_fin, sups]);
       });
     }
 

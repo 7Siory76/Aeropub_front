@@ -206,7 +206,9 @@ export default function DashboardPage({
                 zones={zones}
                 aeroports={aeroports}
                 perimetres={perimetres}
+                emplacements={emplacements}
                 initialSearchQuery={searchQuery}
+                onRefresh={loadAllData}
               />
             )}
             {activeTab === 'formats' && (

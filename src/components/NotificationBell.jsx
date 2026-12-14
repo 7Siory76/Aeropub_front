@@ -5,9 +5,10 @@ import {
     ChevronDown, Clock, Mail, FileSpreadsheet,
     ShieldAlert, User, X
 } from 'lucide-react';
-import { journalNotificationApi } from '../api';
+import { journalNotificationApi, abonnementsApi } from '../api';
+import { useAuth } from '../context/AuthContext';
 import './NotificationBell.css';
-
+ 
 // Métadonnées d'affichage convivial pour les catégories
 const CATEGORY_META = {
     'CREATION': { label: 'Création', color: '#10b981', icon: PlusCircle },
@@ -21,18 +22,31 @@ const CATEGORY_META = {
     'SECURITE': { label: 'Sécurité & Accès', color: '#ef4444', icon: ShieldAlert },
     'SYSTEME': { label: 'Système', color: '#64748b', icon: Layers }
 };
-
+ 
+// valeur_apres peut arriver en objet JSON ou en chaîne
+const parseValeur = (v) => {
+    if (!v) return {};
+    if (typeof v === 'object') return v;
+    try { return JSON.parse(v); } catch { return {}; }
+};
+ 
 export default function NotificationBell() {
+    const { user } = useAuth();
+    const isCommercial = String(user?.role || user?.nom_role || '').toLowerCase().includes('commercial');
+ 
     const [isOpen, setIsOpen] = useState(false);
-    const [notifications, setNotifications] = useState([]);
-    const [unreadCount, setUnreadCount] = useState(0);
+    const [allNotifications, setAllNotifications] = useState([]);
+    const [serverUnreadCount, setServerUnreadCount] = useState(0);
+    // Contrats et supports du commercial connecté
+    const [mesContrats, setMesContrats] = useState(new Set());
+    const [mesSupports, setMesSupports] = useState(new Set());
     const [selectedCategory, setSelectedCategory] = useState('TOUTES');
     const [dbCategories, setDbCategories] = useState([]);
     const [loading, setLoading] = useState(false);
     const [markingAll, setMarkingAll] = useState(false);
     const [markingId, setMarkingId] = useState(null);
     const dropdownRef = useRef(null);
-
+ 
     // Charge les catégories distinctes depuis la base de données
     const loadCategories = async () => {
         try {
@@ -44,41 +58,97 @@ export default function NotificationBell() {
             // Échec silencieux
         }
     };
-
+ 
+    // Charge les contrats du commercial connecté et les supports qui y sont liés
+    const loadMesContrats = async () => {
+        if (!isCommercial || !user?.id) return;
+        try {
+            const liste = await abonnementsApi.getAll();
+            const contrats = new Set();
+            const supports = new Set();
+            (liste || [])
+                .filter(a => String(a.id_commercial) === String(user.id))
+                .forEach(a => {
+                    contrats.add(String(a.reference).trim().toUpperCase());
+                    const details = Array.isArray(a.supports_details) ? a.supports_details : [];
+                    details.forEach(s => {
+                        const r = s?.reference_support || s?.reference;
+                        if (r) supports.add(String(r).trim().toUpperCase());
+                    });
+                    String(a.supports_associes || '').split(/[,;]+/).forEach(r => {
+                        if (r.trim()) supports.add(r.trim().toUpperCase());
+                    });
+                });
+            setMesContrats(contrats);
+            setMesSupports(supports);
+        } catch {
+            // Échec silencieux
+        }
+    };
+ 
     // Charge les notifications selon la catégorie sélectionnée
     const loadNotifications = async () => {
         setLoading(true);
         try {
             const reponseNotifications = await journalNotificationApi.getAll(selectedCategory);
-            setNotifications(reponseNotifications.data || []);
-            setUnreadCount(reponseNotifications.unreadCount || 0);
+            setAllNotifications(reponseNotifications.data || []);
+            setServerUnreadCount(reponseNotifications.unreadCount || 0);
         } catch {
             // Échec silencieux lors du rafraîchissement
         } finally {
             setLoading(false);
         }
     };
-
+ 
     // Chargement initial des catégories et notifications
     useEffect(() => {
         loadCategories();
         loadNotifications();
+        loadMesContrats();
         // Rafraîchissement automatique toutes les 45 secondes
         const interval = setInterval(() => {
             loadNotifications();
             loadCategories();
+            loadMesContrats();
         }, 45000);
         return () => clearInterval(interval);
-    }, [selectedCategory]);
-
+    }, [selectedCategory, isCommercial, user?.id]);
+ 
     // Recharger catégories et notifications à l'ouverture du menu
     useEffect(() => {
         if (isOpen) {
             loadCategories();
             loadNotifications();
+            loadMesContrats();
         }
     }, [isOpen]);
-
+ 
+    // Commercial : seulement les notifications de SES contrats ou des supports liés à ses contrats.
+    // Autres rôles : toutes les notifications.
+    const notifications = useMemo(() => {
+        if (!isCommercial) return allNotifications;
+        return allNotifications.filter(n => {
+            const entite = String(n.entite_concernee || '').trim().toUpperCase();
+            const ref = String(n.reference_entite || '').trim().toUpperCase();
+            const valeur = parseValeur(n.valeur_apres);
+            const refContratLie = String(valeur.reference_abonnement || valeur.id_abonnement || '').trim().toUpperCase();
+ 
+            if (entite === 'ABONNEMENT') return mesContrats.has(ref);
+            if (entite === 'SUPPORT') {
+                // Si la notification indique le contrat concerné, on se base dessus
+                if (refContratLie) return mesContrats.has(refContratLie);
+                return mesSupports.has(ref);
+            }
+            // Autres entités : seulement si elles citent un de ses contrats
+            return refContratLie !== '' && mesContrats.has(refContratLie);
+        });
+    }, [allNotifications, isCommercial, mesContrats, mesSupports]);
+ 
+    // Compteur de non lues : celui du serveur pour un admin, recalculé pour un commercial
+    const unreadCount = isCommercial
+        ? notifications.filter(n => !n.lu_par_admin).length
+        : serverUnreadCount;
+ 
     // Ferme le panneau en cliquant à l'extérieur
     useEffect(() => {
         const handleClickOutside = (e) => {
@@ -89,43 +159,51 @@ export default function NotificationBell() {
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
-
+ 
     // Marquer une notification comme lue
     const handleMarkAsRead = async (id, e) => {
         e.stopPropagation();
         try {
             setMarkingId(id);
             await journalNotificationApi.markAsRead(id);
-            setNotifications(prev => prev.map(n => n.id === id ? { ...n, lu_par_admin: true } : n));
-            setUnreadCount(prev => Math.max(0, prev - 1));
+            setAllNotifications(prev => prev.map(n => n.id === id ? { ...n, lu_par_admin: true } : n));
+            setServerUnreadCount(prev => Math.max(0, prev - 1));
         } catch {
             // Erreur ignorée
         } finally {
             setMarkingId(null);
         }
     };
-
+ 
     // Marquer toutes les notifications comme lues
     const handleMarkAllAsRead = async () => {
         try {
             setMarkingAll(true);
-            await journalNotificationApi.markAllAsRead();
-            setNotifications(prev => prev.map(n => ({ ...n, lu_par_admin: true })));
-            setUnreadCount(0);
+            if (isCommercial) {
+                // Un commercial ne marque que SES notifications visibles (pas celles des autres)
+                const idsNonLus = notifications.filter(n => !n.lu_par_admin).map(n => n.id);
+                await Promise.all(idsNonLus.map(id => journalNotificationApi.markAsRead(id)));
+                const setIds = new Set(idsNonLus);
+                setAllNotifications(prev => prev.map(n => setIds.has(n.id) ? { ...n, lu_par_admin: true } : n));
+            } else {
+                await journalNotificationApi.markAllAsRead();
+                setAllNotifications(prev => prev.map(n => ({ ...n, lu_par_admin: true })));
+                setServerUnreadCount(0);
+            }
         } catch {
             // Erreur ignorée
         } finally {
             setMarkingAll(false);
         }
     };
-
+ 
     // Obtenir le libellé utilisateur d'une catégorie
     const getCategoryLabel = (catCode) => {
         if (!catCode) return 'Général';
         if (CATEGORY_META[catCode]?.label) return CATEGORY_META[catCode].label;
         return catCode.charAt(0).toUpperCase() + catCode.slice(1).toLowerCase().replace(/_/g, ' ');
     };
-
+ 
     // Icône stylisée selon la catégorie
     const getCategoryIcon = (catCode) => {
         const meta = CATEGORY_META[catCode];
@@ -135,7 +213,7 @@ export default function NotificationBell() {
         }
         return <Layers size={18} style={{ color: '#94a3b8' }} />;
     };
-
+ 
     // Formate la date en format relatif
     const formatTime = (dStr) => {
         if (!dStr) return '';
@@ -148,14 +226,14 @@ export default function NotificationBell() {
         if (diffHours < 24) return `Il y a ${diffHours} h`;
         return date.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     };
-
+ 
     // Liste dédupliquée et triée des catégories issues de la base
     const categoryOptions = useMemo(() => {
         const set = new Set();
         (dbCategories || []).forEach(c => {
             if (c && typeof c === 'string') set.add(c.trim().toUpperCase());
         });
-        (notifications || []).forEach(n => {
+        (allNotifications || []).forEach(n => {
             if (n.categorie_action && typeof n.categorie_action === 'string') {
                 set.add(n.categorie_action.trim().toUpperCase());
             }
@@ -163,16 +241,16 @@ export default function NotificationBell() {
         if (set.size === 0) {
             ['CREATION', 'MODIFICATION', 'SUPPRESSION', 'STATUT', 'ECHEANCE', 'EMAIL_ECHEANCE', 'IMPORT'].forEach(c => set.add(c));
         }
-
+ 
         const list = Array.from(set).map(catId => ({
             id: catId,
             label: getCategoryLabel(catId)
         }));
-
+ 
         list.sort((a, b) => a.label.localeCompare(b.label, 'fr'));
         return list;
-    }, [dbCategories, notifications]);
-
+    }, [dbCategories, allNotifications]);
+ 
     return (
         <div className="notification-wrapper" ref={dropdownRef}>
             {/* Bouton cloche */}
@@ -190,7 +268,7 @@ export default function NotificationBell() {
                     </span>
                 )}
             </button>
-
+ 
             {/* Menu déroulant de notifications agrandi */}
             {isOpen && (
                 <div className="notification-dropdown">
@@ -215,7 +293,7 @@ export default function NotificationBell() {
                             </button>
                         )}
                     </div>
-
+ 
                     {/* Filtre par Catégorie (Select déroulant dynamique de la base) */}
                     <div className="notification-filter-bar">
                         <div className="notification-filter-label">
@@ -250,7 +328,7 @@ export default function NotificationBell() {
                             </button>
                         )}
                     </div>
-
+ 
                     {/* Liste des Notifications (Affichage agrandi) */}
                     <div className="notification-list">
                         {loading ? (
@@ -314,3 +392,4 @@ export default function NotificationBell() {
         </div>
     );
 }
+ 

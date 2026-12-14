@@ -36,7 +36,7 @@ export default function UtilisateursTab({
     if (sortField !== field) {
       return <ArrowUpDown size={13} className="table-head-sort-icon" style={{ opacity: 0.35, marginLeft: 4 }} />;
     }
-    return sortDirection === 'asc' 
+    return sortDirection === 'asc'
       ? <ArrowUp size={13} className="table-head-sort-icon" style={{ color: '#38bdf8', marginLeft: 4 }} />
       : <ArrowDown size={13} className="table-head-sort-icon" style={{ color: '#38bdf8', marginLeft: 4 }} />;
   };
@@ -366,7 +366,7 @@ export default function UtilisateursTab({
                   Email {renderSortIcon('email')}
                 </th>
                 <th className="table-head-cell sortable" onClick={() => handleSort('nom_role')} style={{ cursor: 'pointer' }}>
-                  Rôle & Droits {renderSortIcon('nom_role')}
+                  Rôle {renderSortIcon('nom_role')}
                 </th>
                 <th className="table-head-cell sortable" onClick={() => handleSort('actif')} style={{ textAlign: 'center', cursor: 'pointer' }}>
                   Statut {renderSortIcon('actif')}
@@ -413,6 +413,7 @@ export default function UtilisateursTab({
                         <span>{u.email}</span>
                       </div>
                     </td>
+
                     <td className="cell-cyan">
                       {(() => {
                         const roleInfo = getRoleGuide(u.nom_role || u.id_role);
@@ -437,9 +438,10 @@ export default function UtilisateursTab({
                               <Shield size={13} />
                               <span>{u.nom_role || roleInfo.nom}</span>
                             </span>
-                            <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '0.2rem', maxWidth: '210px', lineHeight: 1.25 }}>
+                            {/**<div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '0.2rem', maxWidth: '210px', lineHeight: 1.25 }}>
                               {roleInfo.summary}
-                            </div>
+                            </div> */}
+
                           </div>
                         );
                       })()}
@@ -459,7 +461,9 @@ export default function UtilisateursTab({
                         >
                           <Edit3 size={14} />
                         </button>
-                        <button
+
+                       
+                      <button
                           type="button"
                           className="client-action-btn btn-delete"
                           title="Supprimer cet utilisateur"

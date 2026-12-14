@@ -60,7 +60,7 @@ export default function ParametragesTab({ onCountChange }) {
     if (sortField !== field) {
       return <ArrowUpDown size={13} className="table-head-sort-icon" style={{ opacity: 0.35, marginLeft: 4 }} />;
     }
-    return sortDirection === 'asc' 
+    return sortDirection === 'asc'
       ? <ArrowUp size={13} className="table-head-sort-icon" style={{ color: '#38bdf8', marginLeft: 4 }} />
       : <ArrowDown size={13} className="table-head-sort-icon" style={{ color: '#38bdf8', marginLeft: 4 }} />;
   };
@@ -68,7 +68,7 @@ export default function ParametragesTab({ onCountChange }) {
   const filteredParametrages = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return parametrages;
-    return parametrages.filter(p => 
+    return parametrages.filter(p =>
       (p.nom_parametre || '').toLowerCase().includes(q) ||
       (p.valeur || '').toLowerCase().includes(q) ||
       String(p.id).includes(q)
@@ -155,7 +155,7 @@ export default function ParametragesTab({ onCountChange }) {
 
   return (
     <>
-      {/* Formulaire d'ajout */}
+      {/* Formulaire d'ajout 
       <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '1.5rem', borderRadius: '14px', border: '1px solid rgba(255, 255, 255, 0.06)', marginBottom: '1.5rem' }}>
         <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <PlusCircle size={18} style={{ color: '#10b981' }} />
@@ -212,7 +212,8 @@ export default function ParametragesTab({ onCountChange }) {
             </button>
           </div>
         </form>
-      </div>
+      </div>*/}
+
 
       {/* Tableau des paramètres */}
       {loadingParams ? (
@@ -314,6 +315,7 @@ export default function ParametragesTab({ onCountChange }) {
                           </button>
                         </div>
                       ) : (
+
                         <div style={{ display: 'inline-flex', gap: '0.5rem' }}>
                           <button
                             onClick={() => { setEditingParamId(p.id); setEditValeur(p.valeur); }}
@@ -322,13 +324,14 @@ export default function ParametragesTab({ onCountChange }) {
                           >
                             <Edit3 size={16} />
                           </button>
-                          <button
+                          {/** <button
                             onClick={() => handleDeleteParam(p)}
                             style={{ color: '#ef4444', padding: '0.3rem 0.6rem', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.15)', cursor: 'pointer' }}
                             title="Supprimer"
                           >
                             <Trash2 size={16} />
-                          </button>
+                          </button>*/}
+
                         </div>
                       )}
                     </td>

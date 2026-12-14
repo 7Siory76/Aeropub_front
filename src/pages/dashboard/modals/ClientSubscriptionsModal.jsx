@@ -42,8 +42,6 @@ export default function ClientSubscriptionsModal({ selectedClient, onClose, abon
     }, 0);
   }, [selectedClientAbos]);
 
-  const defaultDevise = selectedClientAbos[0]?.devise || 'MGA';
-
   return createPortal(
     <div className="modal-backdrop-portal" onClick={onClose}>
       <div
@@ -101,7 +99,7 @@ export default function ClientSubscriptionsModal({ selectedClient, onClose, abon
                 Total de tous les contrats ({selectedClientAbos.length})
               </div>
               <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#10b981' }}>
-                {totalPrixTousAbonnements.toLocaleString('fr-FR')} {defaultDevise}
+                {totalPrixTousAbonnements.toLocaleString('fr-FR')}
               </div>
             </div>
           </div>
@@ -141,7 +139,6 @@ export default function ClientSubscriptionsModal({ selectedClient, onClose, abon
           ) : (
             selectedClientAbos.map((abo) => {
               const statutStr = abo.statut_abonnement || abo.statut || 'Actif';
-              const aboDevise = abo.devise || 'MGA';
               const tarifAboNum = parseFloat(abo.tarif) || 0;
 
               // Décodage des supports avec leur prix individuel
@@ -195,7 +192,7 @@ export default function ClientSubscriptionsModal({ selectedClient, onClose, abon
                                 📍 {supRef}
                               </span>
                               <span style={{ fontWeight: 600, color: '#10b981' }}>
-                                {supPrix.toLocaleString('fr-FR')} {aboDevise}
+                                {supPrix.toLocaleString('fr-FR')}
                               </span>
                             </div>
                           );
@@ -213,7 +210,7 @@ export default function ClientSubscriptionsModal({ selectedClient, onClose, abon
                     <div>
                       <span className="client-abo-label">💰 Total contrat :</span>
                       <div className="client-abo-value" style={{ fontWeight: 800, color: '#10b981', fontSize: '0.95rem' }}>
-                        {tarifAboNum.toLocaleString('fr-FR')} {aboDevise}
+                        {tarifAboNum.toLocaleString('fr-FR')}
                         <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 400, marginLeft: '0.35rem' }}>
                           ({abo.periodicite || 'Annuel'})
                         </span>

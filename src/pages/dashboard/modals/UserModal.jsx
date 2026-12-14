@@ -34,7 +34,7 @@ export default function UserModal({ userToEdit, onClose, onRefresh }) {
           setRoles(data);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -210,7 +210,7 @@ export default function UserModal({ userToEdit, onClose, onRefresh }) {
             </div>
           </div>
 
-          {/* Bloc d'aide explicatif sur les habilitations du rôle sélectionné */}
+          {/* Bloc d'aide explicatif sur les habilitations du rôle sélectionné 
           {(() => {
             const selectedRoleObj = displayRoles.find(r => String(r.id) === String(formData.id_role));
             const roleGuide = getRoleGuide(selectedRoleObj?.nom_role || formData.id_role);
@@ -246,7 +246,8 @@ export default function UserModal({ userToEdit, onClose, onRefresh }) {
                 </div>
               </div>
             );
-          })()}
+          })()}*/}
+
 
           {/* Mot de passe */}
           <div className="modal-form-group">

@@ -1,38 +1,84 @@
-import React, { useState, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { Percent } from 'lucide-react';
-
+ 
+// Lit une date de l'API comme une date LOCALE à minuit (sans décalage UTC)
+const parseLocalDate = (value) => {
+  if (!value) return null;
+  const str = String(value).trim();
+  if (/T.*(Z|[+-]\d{2}:?\d{2})$/i.test(str)) {
+    const d = new Date(str);
+    return isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  }
+  const m = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+};
+ 
+// Liste des références de supports d'un contrat, quel que soit le format renvoyé par l'API
+const getSupportRefs = (c) => {
+  const refs = [];
+  const list = Array.isArray(c.supports_details) && c.supports_details.length > 0
+    ? c.supports_details
+    : (Array.isArray(c.supports) ? c.supports : []);
+  list.forEach(s => {
+    const r = typeof s === 'string' ? s : (s?.reference_support || s?.reference);
+    if (r) refs.push(String(r).trim().toLowerCase());
+  });
+  String(c.supports_associes || '')
+    .split(/[,;]+/)
+    .forEach(s => { if (s.trim()) refs.push(s.trim().toLowerCase()); });
+  if (c.reference_emplacement) refs.push(String(c.reference_emplacement).trim().toLowerCase());
+  return refs;
+};
+ 
 export default function TauxOccupationWidget({
   emplacements = [],
   userContracts = []
 }) {
-  const [periodeOccupation, setPeriodeOccupation] = useState('mois'); // 'mois' | 'trimestre' | 'annee'
-  const now = new Date();
-
   const statsOccupation = useMemo(() => {
     const totalSupports = emplacements.length || 1;
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth();
-
-    let dateDebutPeriode = new Date(currentYear, currentMonth, 1);
-    let dateFinPeriode = new Date(currentYear, currentMonth + 1, 0, 23, 59, 59);
-
-    if (periodeOccupation === 'trimestre') {
-      const quarterMonth = Math.floor(currentMonth / 3) * 3;
-      dateDebutPeriode = new Date(currentYear, quarterMonth, 1);
-      dateFinPeriode = new Date(currentYear, quarterMonth + 3, 0, 23, 59, 59);
-    } else if (periodeOccupation === 'annee') {
-      dateDebutPeriode = new Date(currentYear, 0, 1);
-      dateFinPeriode = new Date(currentYear, 11, 31, 23, 59, 59);
-    }
-
+ 
+    // Repère : aujourd'hui (de 00:00 à 23:59:59)
+    const now = new Date();
+    const debutJour = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const finJour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+ 
     const occupiedRefs = new Set();
     const reservedRefs = new Set();
     const availableRefs = new Set();
-
-    if (periodeOccupation === 'mois') {
-      // Pour le mois courant : s'appuyer directement sur l'état en base des supports
-      emplacements.forEach(emp => {
-        const ref = emp.reference;
+ 
+    // Contrats en cours AUJOURD'HUI (on ignore résiliés, annulés, archivés, expirés)
+    const contratsDuJour = userContracts.filter(c => {
+      const statut = (c.statut_abonnement || c.nom_statut || c.statut || '').toLowerCase();
+      if (
+        statut.includes('résili') || statut.includes('resili') ||
+        statut.includes('annul') ||
+        statut.includes('archiv') ||
+        statut.includes('expir')
+      ) return false;
+ 
+      const cDebut = parseLocalDate(c.date_debut);
+      const cFin = parseLocalDate(c.date_echeance || c.date_fin);
+      if (!cDebut || !cFin) return false;
+      cFin.setHours(23, 59, 59, 999); // le jour d'échéance est inclus
+      return cDebut <= finJour && cFin >= debutJour;
+    });
+ 
+    emplacements.forEach(emp => {
+      const ref = emp.reference;
+      const targetRef = String(ref || '').trim().toLowerCase();
+ 
+      const contrat = contratsDuJour.find(c => getSupportRefs(c).includes(targetRef));
+ 
+      if (contrat) {
+        const cStatut = (contrat.statut_abonnement || contrat.nom_statut || contrat.statut || '').toLowerCase();
+        if (cStatut.includes('brouillon') || cStatut.includes('valid')) {
+          reservedRefs.add(ref);
+        } else {
+          occupiedRefs.add(ref);
+        }
+      } else if (userContracts.length === 0) {
+        // Pas de contrats fournis : on se fie à l'état actuel du support en base
         const st = (emp.statut || emp.etat || '').toLowerCase();
         if (st === 'occupé' || st === 'occupe' || emp.id_type_etat === 3) {
           occupiedRefs.add(ref);
@@ -41,67 +87,16 @@ export default function TauxOccupationWidget({
         } else {
           availableRefs.add(ref);
         }
-      });
-    } else {
-      // Pour trimestre / année : analyser les contrats actifs pendant cette période
-      // Ignorer les contrats archivés, résiliés, ou annulés
-      const activeContractsInPeriod = userContracts.filter(c => {
-        const statut = (c.nom_statut || c.statut || '').toLowerCase();
-        if (
-          statut.includes('résilié') || statut.includes('resilie') ||
-          statut.includes('annul') ||
-          statut.includes('brouillon') ||
-          statut.includes('valid')
-        ) return false;
-
-        const cDebut = new Date(c.date_debut);
-        const cFin = new Date(c.date_echeance || c.date_fin);
-        return cDebut <= dateFinPeriode && cFin >= dateDebutPeriode;
-      });
-
-      emplacements.forEach(emp => {
-        const ref = emp.reference;
-        const targetRef = (ref || '').toLowerCase();
-
-        const matchingContract = activeContractsInPeriod.find(c => {
-          const supList = (c.supports_associes || '')
-            .split(/[,;]+/)
-            .map(s => s.trim().toLowerCase());
-          const directRef = (c.reference_emplacement || '').trim().toLowerCase();
-          return supList.includes(targetRef) || directRef === targetRef;
-        });
-
-        if (matchingContract) {
-          const cStatut = (matchingContract.nom_statut || matchingContract.statut || '').toLowerCase();
-          if (cStatut.includes('brouillon')) {
-            reservedRefs.add(ref);
-          } else {
-            occupiedRefs.add(ref);
-          }
-        } else {
-          // Aucun contrat actif sur cette période -> vérifier état intrinsèque
-          const st = (emp.statut || emp.etat || '').toLowerCase();
-          if ((st === 'occupé' || st === 'occupe' || emp.id_type_etat === 3) && periodeOccupation !== 'annee') {
-            occupiedRefs.add(ref);
-          } else {
-            availableRefs.add(ref);
-          }
-        }
-      });
-    }
-
-    // Assurer que tout support non occupé et non réservé est classé disponible
-    emplacements.forEach(emp => {
-      if (!occupiedRefs.has(emp.reference) && !reservedRefs.has(emp.reference)) {
-        availableRefs.add(emp.reference);
+      } else {
+        availableRefs.add(ref);
       }
     });
-
+ 
     const occupesCount = occupiedRefs.size;
     const reservedCount = reservedRefs.size;
     const disponiblesCount = availableRefs.size;
     const taux = Math.min(100, Math.round((occupesCount / totalSupports) * 100));
-
+ 
     return {
       totalSupports,
       occupesCount,
@@ -112,8 +107,10 @@ export default function TauxOccupationWidget({
       availableList: Array.from(availableRefs),
       reservedList: Array.from(reservedRefs)
     };
-  }, [emplacements, userContracts, periodeOccupation]);
-
+  }, [emplacements, userContracts]);
+ 
+  const dateDuJour = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+ 
   return (
     <div className="glass-panel" style={{ padding: '1.5rem', borderRadius: '16px', border: '1px solid var(--border-glass)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.1rem' }}>
@@ -124,36 +121,24 @@ export default function TauxOccupationWidget({
               Taux d'occupation des supports
             </h3>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              Rapport supports occupés / capacité totale
+              Supports occupés / capacité totale
             </span>
           </div>
         </div>
-
-        {/* Sélecteur de période */}
-        <div style={{ display: 'flex', background: 'var(--border-glass, rgba(148, 163, 184, 0.15))', borderRadius: '10px', padding: '3px' }}>
-          {['mois', 'trimestre', 'annee'].map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPeriodeOccupation(p)}
-              style={{
-                background: periodeOccupation === p ? 'var(--accent-primary, #06b6d4)' : 'transparent',
-                color: periodeOccupation === p ? '#fff' : 'var(--text-muted)',
-                border: 'none',
-                borderRadius: '7px',
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                padding: '0.3rem 0.75rem',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              {p === 'mois' ? 'Mois' : p === 'trimestre' ? 'Trimestre' : 'Année'}
-            </button>
-          ))}
-        </div>
+ 
+        {/* Repère fixe : aujourd'hui */}
+        <span style={{
+          background: 'var(--border-glass, rgba(148, 163, 184, 0.15))',
+          color: 'var(--text-muted)',
+          borderRadius: '10px',
+          fontSize: '0.75rem',
+          fontWeight: 700,
+          padding: '0.35rem 0.75rem'
+        }}>
+          Aujourd'hui · {dateDuJour}
+        </span>
       </div>
-
+ 
       <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', marginTop: '0.75rem' }}>
         <div style={{
           fontSize: '2.5rem',
@@ -163,7 +148,7 @@ export default function TauxOccupationWidget({
         }}>
           {statsOccupation.taux}%
         </div>
-
+ 
         <div style={{ flex: 1 }}>
           <div style={{
             width: '100%',
@@ -185,7 +170,7 @@ export default function TauxOccupationWidget({
               transition: 'width 0.5s ease'
             }} />
           </div>
-
+ 
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
             <span>Occupés : <strong style={{ color: 'var(--text-main, #fff)' }}>{statsOccupation.occupesCount}</strong></span>
             <span>Disponibles : <strong style={{ color: '#10b981' }}>{statsOccupation.disponiblesCount}</strong></span>

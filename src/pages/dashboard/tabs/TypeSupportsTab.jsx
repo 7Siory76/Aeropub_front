@@ -538,7 +538,7 @@ export default function TypeSupportsTab({
                                   <div>
                                     <span className="client-abo-label">Tarif Contractuel :</span>
                                     <div className="client-abo-value" style={{ fontWeight: 700 }}>
-                                      {Number(abo.tarif).toLocaleString('fr-FR')} {abo.devise || 'MGA'} ({abo.periodicite || 'Annuel'})
+                                      {Number(abo.tarif).toLocaleString('fr-FR')} ({abo.periodicite || 'Annuel'})
                                     </div>
                                   </div>
                                 )}

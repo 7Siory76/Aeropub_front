@@ -12,7 +12,24 @@ import { useFeedback } from '../../../context/FeedbackContext';
 import { useAuth } from '../../../context/AuthContext';
 import { sanitizeUserError } from '../../../utils/errorHandler';
 import SearchableSelect from '../../../components/SearchableSelect';
-
+ 
+// Lit une date venant de l'API ("2026-12-31", "2026-12-31 00:00:00" ou "2026-12-30T21:00:00.000Z")
+// comme une date LOCALE à minuit, sans décalage de fuseau horaire.
+const parseLocalDate = (value) => {
+    if (!value) return null;
+    if (value instanceof Date) {
+        return isNaN(value.getTime()) ? null : new Date(value.getFullYear(), value.getMonth(), value.getDate());
+    }
+    const str = String(value).trim();
+    if (/T.*(Z|[+-]\d{2}:?\d{2})$/i.test(str)) {
+        const d = new Date(str);
+        return isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    }
+    const m = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+};
+ 
 export default function AddAbonnementModal({
     onClose,
     onRefresh,
@@ -26,30 +43,30 @@ export default function AddAbonnementModal({
     const { navigateWithFeedback, scrollToTop } = useFeedback();
     const [loading, setLoading] = useState(false);
     const [modalError, setModalError] = useState('');
-
+ 
     const [selectedFile, setSelectedFile] = useState(null);
     const [fileType, setFileType] = useState('Contrat');
-
+ 
     useEffect(() => {
         if (modalError) {
             scrollToTop();
         }
     }, [modalError, scrollToTop]);
-
+ 
     // Les modes de création
     const [creationMode, setCreationMode] = useState('vierge');
     const [selectedDuplicateRef, setSelectedDuplicateRef] = useState('');
-
+ 
     // Listes de données avec chargement automatique si non fournies
     const [clientsList, setClientsList] = useState(clients);
     const [commercialsList, setCommercialsList] = useState(utilisateurs);
     const [typeStatutList, setTypeStatutList] = useState(typeStatut);
     const [availableEmplacements, setAvailableEmplacements] = useState(emplacements);
     const [abonnementsList, setAbonnementsList] = useState(allAbonnements);
-
+ 
     const [dureeValeur, setDureeValeur] = useState(1);
     const [dureeUnite, setDureeUnite] = useState('an');
-
+ 
     const getDureeContratText = (val, unite) => {
         const n = parseInt(val, 10) || 1;
         if (unite === 'an') {
@@ -57,22 +74,24 @@ export default function AddAbonnementModal({
         }
         return `${n} mois`;
     };
-
+ 
+    // ⚠️ Pas de toISOString() : elle convertit en UTC et, à Madagascar (UTC+3),
+    // minuit local devient 21h la veille → la date recule d'un jour.
     const formatDateForInput = (d) => {
-        if (!d) return '';
-        try {
-            return new Date(d).toISOString().split('T')[0];
-        } catch {
-            return '';
-        }
+        const date = parseLocalDate(d);
+        if (!date) return '';
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const j = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${j}`;
     };
-
+ 
     const todayStr = formatDateForInput(new Date());
     const nextYear = new Date();
     nextYear.setFullYear(nextYear.getFullYear() + 1);
-
+ 
     const nextYearStr = formatDateForInput(nextYear);
-
+ 
     // État initial du formulaire (Fiche vierge par défaut)
     const [formData, setFormData] = useState({
         reference: '',
@@ -80,7 +99,6 @@ export default function AddAbonnementModal({
         id_commercial: user?.id || '',
         annonceur_campagne: '',
         tarif: '',
-        devise: 'MGA',
         periodicite: 'Annuel',
         date_debut: todayStr,
         date_echeance: nextYearStr,
@@ -93,7 +111,7 @@ export default function AddAbonnementModal({
     const [selectedSupports, setSelectedSupports] = useState([]);
     const [supportToAdd, setSupportToAdd] = useState('');
     const [supportPriceToAdd, setSupportPriceToAdd] = useState('');
-
+ 
     // Synchronisation automatique du tarif total avec la somme des prix des supports
     useEffect(() => {
         if (selectedSupports.length > 0) {
@@ -101,7 +119,7 @@ export default function AddAbonnementModal({
             setFormData(prev => ({ ...prev, tarif: sum > 0 ? String(sum) : prev.tarif }));
         }
     }, [selectedSupports]);
-
+ 
     const handleUpdateSupportPrice = (supRef, newPrice) => {
         setSelectedSupports(prev => prev.map(s => {
             if (s.reference === supRef) {
@@ -110,33 +128,33 @@ export default function AddAbonnementModal({
             return s;
         }));
     };
-
+ 
     // Présélection automatique du commercial connecté s'il se charge de manière asynchrone
     useEffect(() => {
         if (user?.id && !formData.id_commercial) {
             setFormData(prev => ({ ...prev, id_commercial: user.id }));
         }
     }, [user?.id]);
-
+ 
     // Recalcul automatique de la date d'échéance selon la durée et date_debut
     useEffect(() => {
         if (!formData.date_debut) return;
         const [year, month, day] = formData.date_debut.split('-').map(Number);
         if (!year || !month || !day) return;
-
+ 
         const dateCalculEcheance = new Date(year, month - 1, day);
         const nombreDuree = parseInt(dureeValeur, 10) || 1;
-
+ 
         if (dureeUnite === 'an') {
             dateCalculEcheance.setFullYear(dateCalculEcheance.getFullYear() + nombreDuree);
         } else if (dureeUnite === 'mois') {
             dateCalculEcheance.setMonth(dateCalculEcheance.getMonth() + nombreDuree);
         }
-
+ 
         const anneeEcheance = dateCalculEcheance.getFullYear();
         const moisEcheance = String(dateCalculEcheance.getMonth() + 1).padStart(2, '0');
         const jourEcheance = String(dateCalculEcheance.getDate()).padStart(2, '0');
-
+ 
         let autoPeriodicite = 'Annuel';
         if (dureeUnite === 'mois') {
             if (nombreDuree <= 1) autoPeriodicite = 'Mensuel';
@@ -146,14 +164,14 @@ export default function AddAbonnementModal({
         } else {
             autoPeriodicite = 'Annuel';
         }
-
+ 
         setFormData(prev => ({
             ...prev,
             date_echeance: `${anneeEcheance}-${moisEcheance}-${jourEcheance}`,
             periodicite: autoPeriodicite
         }));
     }, [formData.date_debut, dureeValeur, dureeUnite]);
-
+ 
     //chargement des données
     useEffect(() => {
         if (clients && clients.length > 0) setClientsList(clients);
@@ -167,17 +185,24 @@ export default function AddAbonnementModal({
         if (typeStatut && typeStatut.length > 0) setTypeStatutList(typeStatut);
         else typeStatutAbonnementApi.getAll().then(d => setTypeStatutList(d || [])).catch(() => { });
     }, [clients, utilisateurs, emplacements, allAbonnements, typeStatut]);
-
+ 
+    // Un commercial connecté ne voit que SES contrats dans la liste de duplication
+    const isCommercial = String(user?.role || user?.nom_role || '').toLowerCase().includes('commercial');
+    const contratsDuplicables = useMemo(() => {
+        if (!isCommercial) return abonnementsList;
+        return abonnementsList.filter(a => String(a.id_commercial) === String(user?.id));
+    }, [abonnementsList, isCommercial, user?.id]);
+ 
     // Gestion de la duplication d'un contrat existant
     const handleSelectContractToDuplicate = async (ref) => {
         setSelectedDuplicateRef(ref);
         if (!ref) return;
-
-        const source = abonnementsList.find(a =>
+ 
+        const source = contratsDuplicables.find(a =>
             String(a.reference) === String(ref) || String(a.id) === String(ref)
         );
         if (!source) return;
-
+ 
         // Fonction helper pour extraire tous les supports d'un objet contrat
         const extractSupports = (contratSource) => {
             if (!contratSource) return [];
@@ -203,32 +228,30 @@ export default function AddAbonnementModal({
             }
             return [];
         };
-
+ 
         const sourceSupports = extractSupports(source);
-
+ 
         // Calcul automatique du suffixe de renouvellement (-R1, -R2...)
         const refStr = String(source.reference || '').trim();
         const match = refStr.match(/^(.*?)(?:-R(\d+))?$/i);
         const baseRef = match && match[1] ? match[1] : refStr;
         const currentR = match && match[2] ? parseInt(match[2], 10) : 0;
         const nextReference = `${baseRef}-R${currentR + 1}`;
-
+ 
         // Calcul des dates : Début au lendemain de l'échéance précédente (ou aujourd'hui)
         let newDateDebut = todayStr;
         let newDateFin = nextYearStr;
-        if (source.date_echeance || source.date_fin) {
-            const oldFin = new Date(source.date_echeance || source.date_fin);
-            if (!isNaN(oldFin.getTime())) {
-                const nextDebut = new Date(oldFin);
-                nextDebut.setDate(nextDebut.getDate() + 1);
-                newDateDebut = formatDateForInput(nextDebut);
-
-                const nextFin = new Date(nextDebut);
-                nextFin.setFullYear(nextFin.getFullYear() + 1);
-                newDateFin = formatDateForInput(nextFin);
-            }
+        const oldFin = parseLocalDate(source.date_echeance || source.date_fin);
+        if (oldFin) {
+            const nextDebut = new Date(oldFin);
+            nextDebut.setDate(nextDebut.getDate() + 1); // lendemain de l'échéance
+            newDateDebut = formatDateForInput(nextDebut);
+ 
+            const nextFin = new Date(nextDebut);
+            nextFin.setFullYear(nextFin.getFullYear() + 1);
+            newDateFin = formatDateForInput(nextFin);
         }
-
+ 
         // Pré-remplissage avec les données du contrat source
         setFormData({
             reference: nextReference, // Suffixe incrémental généré (-R1, -R2...)
@@ -236,7 +259,6 @@ export default function AddAbonnementModal({
             id_commercial: source.id_commercial || '',
             annonceur_campagne: source.annonceur_campagne ? `${source.annonceur_campagne} (Renouvellement)` : '',
             tarif: source.tarif ?? '',
-            devise: source.devise || 'MGA',
             periodicite: source.periodicite || 'Annuel',
             date_debut: newDateDebut,
             date_echeance: newDateFin,
@@ -246,9 +268,9 @@ export default function AddAbonnementModal({
             id_abonnement_precedent: source.reference, // Liaison directe avec l'ancien contrat
             statut: 'Actif'
         });
-
+ 
         setSelectedSupports(sourceSupports);
-
+ 
         // Récupération asynchrone des données fraîches via l'API au cas où
         try {
             const fresh = await abonnementsApi.getById(ref);
@@ -272,7 +294,6 @@ export default function AddAbonnementModal({
             id_commercial: user?.id || '',
             annonceur_campagne: '',
             tarif: '',
-            devise: 'MGA',
             periodicite: 'Annuel',
             date_debut: todayStr,
             date_echeance: nextYearStr,
@@ -284,7 +305,7 @@ export default function AddAbonnementModal({
         });
         setSelectedSupports([]);
     };
-
+ 
     // Règle métier : Vérification de la disponibilité d'un support sur [date_debut, date_echeance]
     const checkSupportAvailabilityOnDates = (empRef, startDateStr, endDateStr) => {
         if (!empRef || !startDateStr || !endDateStr) return { available: true };
@@ -324,7 +345,7 @@ export default function AddAbonnementModal({
         }
         return { available: true };
     };
-
+ 
     // Liste des supports disponibles sur la période
     const filteredAvailableEmplacements = useMemo(() => {
         return availableEmplacements.filter(emp => {
@@ -333,7 +354,7 @@ export default function AddAbonnementModal({
             return check.available;
         });
     }, [availableEmplacements, selectedSupports, formData.date_debut, formData.date_echeance, abonnementsList]);
-
+ 
     const handleAddSupport = () => {
         setModalError('');
         if (!supportToAdd) return;
@@ -350,11 +371,11 @@ export default function AddAbonnementModal({
         setSupportToAdd('');
         setSupportPriceToAdd('');
     };
-
+ 
     const handleRemoveSupport = (supRef) => {
         setSelectedSupports(prev => prev.filter(s => s.reference !== supRef));
     };
-
+ 
     // Soumission et enregistrement du nouveau contrat
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -398,7 +419,6 @@ export default function AddAbonnementModal({
                 id_abonnement_precedent: formData.id_abonnement_precedent || null,
                 annonceur_campagne: formData.annonceur_campagne || null,
                 tarif: formData.tarif !== '' ? parseFloat(formData.tarif) : 0,
-                devise: formData.devise || 'MGA',
                 periodicite: formData.periodicite || 'Annuel',
                 date_debut: formData.date_debut,
                 date_echeance: formData.date_echeance,
@@ -429,7 +449,7 @@ export default function AddAbonnementModal({
             setLoading(false);
         }
     };
-
+ 
     return createPortal(
         <div className="modal-backdrop-portal" onClick={onClose}>
             <div
@@ -456,7 +476,7 @@ export default function AddAbonnementModal({
                         <X size={18} />
                     </button>
                 </div>
-
+ 
                 {modalError && (
                     <div className="modal-error-box">
                         <AlertCircle size={18} style={{ flexShrink: 0 }} />
@@ -499,7 +519,7 @@ export default function AddAbonnementModal({
                             <span>Choisir le contrat modèle à dupliquer :</span>
                         </label>
                         <SearchableSelect
-                            options={abonnementsList}
+                            options={contratsDuplicables}
                             value={selectedDuplicateRef}
                             onChange={(selectedContractRef) => handleSelectContractToDuplicate(selectedContractRef)}
                             placeholder="-- Sélectionner un contrat source --"
@@ -552,7 +572,7 @@ export default function AddAbonnementModal({
                             </span>
                         </div>
                     )}
-
+ 
                     {/* Référence et campagne */}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '0.9rem' }}>
                         <div className="modal-form-group">
@@ -636,7 +656,7 @@ export default function AddAbonnementModal({
                             </span>
                         </div>
                     </div>
-
+ 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.9rem' }}>
                         <div className="modal-form-group">
                             <label className="modal-label">Date de début * :</label>
@@ -668,11 +688,11 @@ export default function AddAbonnementModal({
                             </label>
                             {selectedSupports.length > 0 && (
                                 <span style={{ fontSize: '0.8rem', color: '#10b981', fontWeight: 600 }}>
-                                    Total supports : {selectedSupports.reduce((sum, s) => sum + (parseFloat(s.prix_support) || 0), 0).toLocaleString('fr-FR')} {formData.devise || 'MGA'}
+                                    Total supports : {selectedSupports.reduce((sum, s) => sum + (parseFloat(s.prix_support) || 0), 0).toLocaleString('fr-FR')}
                                 </span>
                             )}
                         </div>
-
+ 
                         {/* Liste des supports avec prix unitaire */}
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '0.85rem' }}>
                             {selectedSupports.length === 0 ? (
@@ -694,8 +714,10 @@ export default function AddAbonnementModal({
                                                 padding: '0.5rem 0.85rem',
                                                 borderRadius: '8px',
                                                 fontSize: '0.88rem',
-                                                background: hasConflict ? 'rgba(239, 68, 68, 0.12)' : 'rgba(15, 23, 42, 0.65)',
-                                                border: hasConflict ? '1px solid #ef4444' : '1px solid var(--border-glass)',
+                                                // Fond clair et translucide : lisible en mode clair comme en mode sombre
+                                                background: hasConflict ? 'rgba(239, 68, 68, 0.10)' : 'rgba(6, 182, 212, 0.08)',
+                                                border: hasConflict ? '1px solid #ef4444' : '1px solid rgba(6, 182, 212, 0.35)',
+                                                color: 'var(--text-main, inherit)',
                                                 flexWrap: 'wrap'
                                             }}
                                         >
@@ -705,7 +727,7 @@ export default function AddAbonnementModal({
                                                 </span>
                                                 {hasConflict && <span title="Conflit détecté sur cette période">⚠️</span>}
                                             </div>
-
+ 
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Prix support :</span>
                                                 <input
@@ -718,7 +740,6 @@ export default function AddAbonnementModal({
                                                     value={sup.prix_support === 0 ? '' : sup.prix_support}
                                                     onChange={(e) => handleUpdateSupportPrice(sup.reference, e.target.value)}
                                                 />
-                                                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{formData.devise || 'MGA'}</span>
                                                 <button
                                                     type="button"
                                                     onClick={() => handleRemoveSupport(sup.reference)}
@@ -733,7 +754,7 @@ export default function AddAbonnementModal({
                                 })
                             )}
                         </div>
-
+ 
                         {/* Ajout d'un support disponible avec prix */}
                         <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
                             <div style={{ flex: '1 1 240px' }}>
@@ -774,8 +795,8 @@ export default function AddAbonnementModal({
                             </button>
                         </div>
                     </div>
-                    {/* Tarif, devise et périodicité */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 2fr', gap: '0.8rem' }}>
+                    {/* Tarif et périodicité */}
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                         <div className="modal-form-group">
                             <label className="modal-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <span>Tarif total :</span>
@@ -804,18 +825,6 @@ export default function AddAbonnementModal({
                             />
                         </div>
                         <div className="modal-form-group">
-                            <label className="modal-label">Devise :</label>
-                            <select
-                                className="modal-select"
-                                value={formData.devise}
-                                onChange={(e) => setFormData({ ...formData, devise: e.target.value })}
-                            >
-                                <option value="MGA">MGA</option>
-                                <option value="EUR">EUR</option>
-                                <option value="USD">USD</option>
-                            </select>
-                        </div>
-                        <div className="modal-form-group">
                             <label className="modal-label">Périodicité :</label>
                             <select
                                 className="modal-select"
@@ -829,7 +838,8 @@ export default function AddAbonnementModal({
                             </select>
                         </div>
                     </div>
-                    {/* Statut */}
+                    {/* Statut : masqué en duplication (le contrat dupliqué reste en statut « Actif ») */}
+                    {creationMode !== 'dupliquer' && (
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem' }}>
                         <div className="modal-form-group">
                             <label className="modal-label">Statut initial :</label>
@@ -854,6 +864,7 @@ export default function AddAbonnementModal({
                             </select>
                         </div>
                     </div>
+                    )}
                     {/* Préavis et reconduction tacite */}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem', alignItems: 'center' }}>
                         <div className="modal-form-group">
@@ -888,7 +899,7 @@ export default function AddAbonnementModal({
                             </label>
                         </div>
                     </div>
-
+ 
                     <div style={{ background: 'rgba(255, 255, 255, 0.02)', padding: '0.85rem', borderRadius: '10px', border: '1px solid var(--border-glass)' }}>
                         <label className="modal-label" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.4rem' }}>
                             <FileText size={15} style={{ color: 'var(--accent-primary)' }} />
@@ -912,7 +923,7 @@ export default function AddAbonnementModal({
                             />
                         </div>
                     </div>
-
+ 
                     {/* Actions */}
                     <div className="modal-footer" style={{ marginTop: '0.6rem' }}>
                         <button
@@ -938,6 +949,6 @@ export default function AddAbonnementModal({
         </div>,
         document.body
     );
-
-
+ 
+ 
 }
