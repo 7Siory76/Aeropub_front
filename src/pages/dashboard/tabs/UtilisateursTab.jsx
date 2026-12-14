@@ -462,7 +462,7 @@ export default function UtilisateursTab({
                           <Edit3 size={14} />
                         </button>
 
-                        {/* dELETE 
+                       
                       <button
                           type="button"
                           className="client-action-btn btn-delete"
@@ -472,7 +472,7 @@ export default function UtilisateursTab({
                           onClick={() => handleDeleteUser(u)}
                         >
                           <Trash2 size={14} />
-                        </button>*/}
+                        </button>
                       </div>
                     </td>
                   </tr>
